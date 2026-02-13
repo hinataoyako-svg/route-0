@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Q0 - 8BIT HIGH-SPEED RECURSION</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&display=swap');
+        
+        body { background: #000; color: #ff0055; font-family: 'DotGothic16', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; }
+        
+        /* 走査線エフェクト */
+        body::before {
+            content: " "; display: block; position: absolute; top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 500; background-size: 100% 4px, 3px 100%; pointer-events: none;
+        }
+
+        #status { width: 500px; margin-bottom: 10px; display: flex; justify-content: space-between; font-size: 16px; text-shadow: 2px 2px #000; }
+        #canvas-wrapper { position: relative; border: 4px solid #00ff44; box-shadow: 0 0 20px rgba(0,255,68,0.2); }
+        canvas { background: #000; display: block; }
+        
+        #gameover-screen { 
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            background: #000; color: #ff0044; flex-direction: column; align-items: center; 
+            justify-content: center; z-index: 300; text-align: center;
+        }
+        #gameover-screen h2 { font-size: 60px; margin: 0; letter-spacing: 10px; animation: flicker 0.1s infinite; }
+        #gameover-screen p { color: #fff; font-size: 18px; margin-top: 20px; }
+
+        #start-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: #00ff44; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200; cursor: pointer; }
+        #start-screen h1 { font-size: 40px; text-shadow: 4px 4px #880000; }
+        
+        #overlay { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,1); color: #fff; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px; z-index: 100; }
+        #verse-text { font-size: 24px; color: #00ffaa; margin-bottom: 10px; line-height: 1.4; }
+        #verse-sub { font-size: 14px; color: #ccc; margin-bottom: 10px; }
+        #verse-author { color: #ffaa00; margin-bottom: 30px; }
+
+        button { background: #ff0044; border: 4px solid #fff; color: #fff; padding: 10px 20px; cursor: pointer; font-family: 'DotGothic16', sans-serif; font-size: 20px; }
+        button:hover { background: #fff; color: #ff0044; }
+
+        @keyframes flicker { 0% { opacity: 1; } 50% { opacity: 0.8; } 100% { opacity: 1; } }
+        .psyche-collapse { animation: extremePsyche 0.15s infinite; }
+        @keyframes extremePsyche { 0% { filter: invert(0) contrast(2); } 50% { filter: invert(1) contrast(5); transform: scale(1.05); } 100% { filter: invert(0) contrast(2); } }
+    </style>
+</head>
+<body>
+    <div id="status">
+        <span>STAGE: <span id="stage">1</span></span>
+        <span>BROADCAST: <span id="cur-lang">OFF</span></span>
+        <span>RECOVERED: <span id="percent">0</span>%</span>
+    </div>
+    <div id="canvas-wrapper">
+        <div id="start-screen">
+            <h1>ROUTE 0</h1>
+            <p style="animation: flicker 1s infinite;">> CLICK TO CONNECT</p>
+        </div>
+        <div id="gameover-screen">
+            <h2>GAME OVER</h2>
+            <p>SYSTEM FATAL ERROR</p>
+            <button onclick="location.reload()">REBOOT SYSTEM</button>
+        </div>
+        <canvas id="gameCanvas" width="500" height="500"></canvas>
+        <div id="overlay">
+            <div id="verse-text"></div>
+            <div id="verse-sub"></div>
+            <div id="verse-author"></div>
+            <button id="nextBtn">CONTINUE</button>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const SIZE = 100, SCALE = 5;
+    let grid, px, py, stage = 1, recoveredPercent = 0;
+    let qix = { x: 50, y: 50, vx: 0.35, vy: 0.25 }; 
+    let isDrawing = false, flashFrame = 0, time = 0, isPaused = true;
+    let currentStageLang = '';
+
+    const vLib = [
+        { o: "路曼曼其脩遠兮、吾將上下而求索。", s: "道のりは遠く長いが、私は天に昇り地に降りてでも探し求めよう。", a: "屈原", l: "zh-CN" },
+        { o: "Elle est retrouvée. Quoi ? — L'Éternité.", s: "永遠が見つかった。それは太陽と共に去った海だ。", a: "ランボー", l: "fr-FR" },
+        { o: "To see a World in a Grain of Sand.", s: "一粒の砂の中に世界を見る。", a: "ブレイク", l: "en-GB" },
+        { o: "청산리 벽계수야 수이 감을 자랑 마라", s: "青山裏の碧渓水よ、たやすく流れることを誇るな。", a: "黄真伊", l: "ko-KR" },
+        { o: "床前明月光、疑是地上霜。", s: "寝床の前の月の光。もしや地上に降りた霜かと思う。", a: "李白", l: "zh-CN" },
+        { o: "Elle est retrouvée. Quoi ? — L'Éternité. C'est la mer allée avec le soleil.", s: "永遠が見つかった。それは太陽と共に去った海だ。", a: "ランボー (19世紀)", l: "fr-FR" },
+        { o: "To see a World in a Grain of Sand.", s: "一粒の砂の中に世界を見る。", a: "ブレイク (18世紀)", l: "en-GB" },
+        { o: "청산리 벽계수야 수이 감을 자랑 마라", s: "青山裏の碧渓水よ、たやすく流れることを誇るな。", a: "黄真伊 (16世紀)", l: "ko-KR" },
+        { o: "床前明月光、疑是地上霜。", s: "寝床の前の月の光。もしや地上に降りた霜かと思う。", a: "李白 (8世紀)", l: "zh-CN" },
+        { o: "The woods are lovely, dark and deep.", s: "森は美しく、暗く、そして深い。", a: "ロバート・フロスト", l: "en-US" },
+        { o: "Der Tod, das ist die kühle Nacht.", s: "死、それは涼やかな夜である。", a: "ハイネ", l: "de-DE" },
+        { o: "Aurea prima sata est aetas.", s: "最初に黄金の時代が生まれた。", a: "オウィディウス (古代ローマ)", l: "it-IT" },
+        { o: "Beauty is truth, truth beauty.", s: "美は真理であり、真理は美である。", a: "キーツ", l: "en-GB" },
+        { o: "願我如星君如月、夜夜流光相皎潔。", s: "願わくは我は星のごとく、君は月のごとく、夜な夜な光を交わさん。", a: "范成大", l: "zh-CN" },
+        { o: "Lasciate ogne speranza, voi ch'intrate.", s: "ここに入るもの、一切の望みを捨てよ。", a: "ダンテ", l: "it-IT" },
+        { o: "春の夜の闇はあやなし梅の花。", s: "春の夜の闇は無意味だ、梅の花の香りが隠せないのだから。", a: "凡河内躬恒", l: "ja-JP" },
+        { o: "Mon enfant, ma sœur, Songe à la douceur.", s: "わが子よ、わが姉妹よ、その甘美さを想え。", a: "ボードレール", l: "fr-FR" },
+        { o: "Nature first green is gold.", s: "自然が最初に見せる緑は黄金である。", a: "フロスト", l: "en-US" },
+        { o: "明日は明日、今日は今日。酒を飲め。", s: "明日のことなど考えるな、今この時の酒を楽しめ。", a: "ルバイヤートより", l: "fa-IR" },
+        { o: "Stay, gold.", s: "黄金のままでいてくれ。", a: "ロバート・フロスト", l: "en-US" }
+    ];
+
+    let audioCtx = null, nextNoteTime = 0, beatCount = 0;
+    const langPool = [{code: 'ru-RU', label: 'RUSSIAN'}, {code: 'ko-KR', label: 'KOREAN'}, {code: 'de-DE', label: 'GERMAN'}, {code: 'zh-CN', label: 'MANDARIN'}];
+
+    function initAudio() { 
+        if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); scheduler(); } 
+        document.getElementById('start-screen').style.display = 'none';
+        isPaused = false;
+    }
+
+    function playBeep(f, d, v, type='sine') {
+        if(!audioCtx) return;
+        const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+        osc.type = type; osc.frequency.value = f;
+        g.gain.setValueAtTime(v, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + d);
+    }
+
+    function scheduler() {
+        while (nextNoteTime < audioCtx.currentTime + 0.1) {
+            if (!isPaused) {
+                if (stage % 4 === 0 && beatCount % 16 === 0) {
+                    const msg = new SpeechSynthesisUtterance(Math.floor(Math.random()*100).toString());
+                    msg.lang = currentStageLang; msg.rate = 0.6; window.speechSynthesis.speak(msg);
+                }
+                if (beatCount % 4 === 0) playBeep(60, 0.2, 0.4, 'square');
+                if (beatCount % 2 === 0) playBeep(120, 0.05, 0.1, 'sawtooth');
+            }
+            nextNoteTime += 0.125; beatCount++;
+        }
+        setTimeout(scheduler, 25);
+    }
+
+    function initStage() {
+        grid = Array(SIZE).fill().map(() => Array(SIZE).fill(0));
+        for(let i=0; i<SIZE; i++) grid[0][i] = grid[SIZE-1][i] = grid[i][0] = grid[i][SIZE-1] = 1;
+        px = 0; py = 0; isDrawing = false; isPaused = false; recoveredPercent = 0;
+        if(stage % 4 === 0) {
+            const l = langPool[stage % langPool.length];
+            currentStageLang = l.code;
+            document.getElementById('cur-lang').innerText = l.label;
+        } else { document.getElementById('cur-lang').innerText = "OFF"; }
+        document.getElementById('percent').innerText = "0";
+        document.getElementById('stage').innerText = stage;
+        document.getElementById('overlay').style.display = 'none';
+        canvas.classList.remove('psyche-collapse');
+        window.speechSynthesis.cancel();
+    }
+
+    document.getElementById('start-screen').onclick = initAudio;
+
+    window.addEventListener('keydown', e => {
+        if(isPaused) return;
+        const key = e.key.toLowerCase();
+        // 自機速度3倍：1回の入力で3ピクセル分移動を試みる
+        for(let speed = 0; speed < 3; speed++) {
+            let nx = px, ny = py;
+            if (key.includes('up') || key === 'w') ny--; 
+            else if (key.includes('down') || key === 's') ny++;
+            else if (key.includes('left') || key === 'a') nx--; 
+            else if (key.includes('right') || key === 'd') nx++;
+            
+            if (nx >= 0 && nx < SIZE && ny >= 0 && ny < SIZE) {
+                if (grid[ny][nx] === 0) { 
+                    isDrawing = true; grid[ny][nx] = 2; px = nx; py = ny; 
+                }
+                else if (grid[ny][nx] === 1) { 
+                    if (isDrawing) { capture(); break; } 
+                    px = nx; py = ny; 
+                }
+            }
+        }
+        playBeep(2000, 0.01, 0.01, 'sawtooth');
+    });
+
+    function capture() {
+        isDrawing = false; flashFrame = 10;
+        for(let y=0; y<SIZE; y++) for(let x=0; x<SIZE; x++) if(grid[y][x] === 2) grid[y][x] = 1;
+        let qArea = Array(SIZE).fill().map(() => Array(SIZE).fill(false));
+        let stack = [[Math.floor(qix.y), Math.floor(qix.x)]];
+        while(stack.length > 0) {
+            let [cy, cx] = stack.pop();
+            if(cy<0||cy>=SIZE||cx<0||cx>=SIZE||grid[cy][cx]!==0||qArea[cy][cx]) continue;
+            qArea[cy][cx] = true; stack.push([cy+1, cx], [cy-1, cx], [cy, cx+1], [cy, cx-1]);
+        }
+        for(let y=0; y<SIZE; y++) for(let x=0; x<SIZE; x++) if(grid[y][x]===0 && !qArea[y][x]) grid[y][x]=1;
+        let count = 0; for(let y=0; y<SIZE; y++) for(let x=0; x<SIZE; x++) if(grid[y][x]===1) count++;
+        recoveredPercent = Math.floor((count/(SIZE*SIZE))*100);
+        document.getElementById('percent').innerText = recoveredPercent;
+        if(recoveredPercent >= 70) { isPaused = true; setTimeout(showVerse, 600); }
+    }
+
+    function showVerse() {
+        const v = vLib[Math.floor(Math.random() * vLib.length)];
+        document.getElementById('verse-text').innerText = v.o;
+        document.getElementById('verse-sub').innerText = v.s;
+        document.getElementById('verse-author').innerText = v.a;
+        document.getElementById('overlay').style.display = 'flex';
+        const msg = new SpeechSynthesisUtterance(v.o);
+        msg.lang = v.l; msg.rate = 0.8; window.speechSynthesis.speak(msg);
+    }
+
+    document.getElementById('nextBtn').onclick = () => {
+        canvas.classList.add('psyche-collapse');
+        setTimeout(() => { stage++; qix.vx *= 1.15; qix.vy *= 1.15; initStage(); }, 800);
+    };
+
+    function draw() {
+        if(isPaused) { requestAnimationFrame(draw); return; }
+        time += 0.1;
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 500, 500);
+        
+        qix.x += qix.vx; qix.y += qix.vy;
+        if (qix.x <= 1 || qix.x >= SIZE-2 || grid[Math.floor(qix.y)][Math.floor(qix.x)] === 1) qix.vx *= -1;
+        if (qix.y <= 1 || qix.y >= SIZE-2 || grid[Math.floor(qix.y)][Math.floor(qix.x)] === 1) qix.vy *= -1;
+        
+        if(grid[Math.floor(qix.y)][Math.floor(qix.x)] === 2) {
+            isPaused = true; 
+            playBeep(50, 0.5, 1, 'sawtooth');
+            document.getElementById('gameover-screen').style.display = 'flex';
+            return;
+        }
+
+        for(let y=0; y<SIZE; y++) for(let x=0; x<SIZE; x++) {
+            if(grid[y][x] === 1) { ctx.fillStyle = "#440000"; ctx.fillRect(x*SCALE, y*SCALE, SCALE, SCALE); }
+            if(grid[y][x] === 2) { ctx.fillStyle = "#fff"; ctx.fillRect(x*SCALE, y*SCALE, SCALE, SCALE); }
+        }
+        
+        if(flashFrame > 0) { ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(0,0,500,500); flashFrame--; }
+        
+        ctx.strokeStyle = "#0f4"; ctx.strokeRect(qix.x*SCALE-2, qix.y*SCALE-2, 4, 4);
+        ctx.fillStyle = "#0f4"; ctx.fillRect(px*SCALE, py*SCALE, SCALE, SCALE);
+        requestAnimationFrame(draw);
+    }
+
+    initStage();
+    draw();
+</script>
+</body>
+</html>
